@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>СосискаCoin</title>
+<style>
+  :root {
+    --accent:#ff6b35;
+    --bg1:linear-gradient(135deg,#f6f8ff,#eef6ff);
+    --bg2:linear-gradient(135deg,#222,#444);
+    --text-dark:#111;
+    --text-light:#fff;
+  }
+  body {
+    margin:0;height:100%;
+    font-family:Inter,system-ui;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--bg1);color:var(--text-dark);
+    transition:background 1s;
+  }
+  body.dark {background:var(--bg2);color:var(--text-light);}
+  .app {
+    width:100%;max-width:480px;height:100%;
+    display:flex;flex-direction:column;
+    padding:12px;box-sizing:border-box;
+  }
+  .top {display:flex;justify-content:space-between;align-items:center;}
+  .coins {font-size:28px;font-weight:700;}
+  .theme-btn {border:none;background:var(--accent);color:#fff;padding:6px 10px;border-radius:8px;}
+
+  .energy-box {
+    margin-top:6px;width:100%;height:16px;
+    background:#ddd;border-radius:8px;overflow:hidden;
+  }
+  body.dark .energy-box{background:#555;}
+  .energy-fill {
+    height:100%;background:var(--accent);width:100%;transition:width 0.3s;
+  }
+  .energy-text {font-size:12px;margin-top:2px;text-align:right;}
+
+  .play-area {flex:1;display:flex;align-items:center;justify-content:center;}
+  svg.sausage {width:90%;max-width:320px;transition:transform 0.15s;}
+  svg.sausage:active {transform:scale(0.95);}
+
+  .panel {
+    background:rgba(255,255,255,0.7);backdrop-filter:blur(6px);
+    border-radius:14px;padding:10px;box-sizing:border-box;
+    overflow-y:auto;max-height:45%;
+  }
+  body.dark .panel{background:rgba(0,0,0,0.4);}
+  .upgrade {display:flex;justify-content:space-between;align-items:center;margin:6px 0;padding:6px;background:rgba(255,255,255,0.8);border-radius:10px;}
+  body.dark .upgrade{background:rgba(255,255,255,0.1);}
+  .upgrade button{background:var(--accent);color:#fff;border:none;padding:6px 10px;border-radius:8px;font-weight:700;}
+
+  .hit-anim {position:fixed;pointer-events:none;font-weight:700;animation:pop 700ms forwards;}
+  @keyframes pop {
+    0%{transform:translateY(0) scale(0.9);opacity:1;}
+    100%{transform:translateY(-50px) scale(1.3);opacity:0;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="coins">Монеты: <span id="coins">0</span></div>
+    <button class="theme-btn" id="themeBtn">🌙 Тема</button>
+  </div>
+
+  <div class="energy-box"><div class="energy-fill" id="energyFill"></div></div>
+  <div class="energy-text">Энергия: <span id="energyVal">1000</span>/1000</div>
+
+  <div class="play-area" id="playArea">
+    <svg class="sausage" id="sausageSvg" viewBox="0 0 320 220">
+      <defs>
+        <linearGradient id="sG" x1="0" x2="1">
+          <stop offset="0" stop-color="#ff8b5a"/>
+          <stop offset="1" stop-color="#ff5f2a"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="160" cy="110" rx="140" ry="70" fill="url(#sG)" stroke="#5d2a17" stroke-width="4"/>
+      <ellipse cx="20" cy="110" rx="20" ry="30" fill="url(#sG)" stroke="#5d2a17" stroke-width="4"/>
+      <ellipse cx="300" cy="110" rx="20" ry="30" fill="url(#sG)" stroke="#5d2a17" stroke-width="4"/>
+    </svg>
+  </div>
+
+  <div class="panel">
+    <h3>Апгрейды</h3>
+    <div class="upgrade"><div>Кетчуп (+1)</div><button data-key="ketchup">20</button></div>
+    <div class="upgrade"><div>Майонез (+2)</div><button data-key="mayo">60</button></div>
+    <div class="upgrade"><div>Хлеб (+5)</div><button data-key="bread">200</button></div>
+    <div class="upgrade"><div>Булочка (+10)</div><button data-key="bun">600</button></div>
+    <div class="upgrade"><div>Автокликер</div><button id="buyAuto">100</button></div>
+  </div>
+</div>
+
+<script>
+// === Звуки ===
+const clickSound=new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+const buySound=new Audio("https://actions.google.com/sounds/v1/cartoon/pop.ogg");
+const errorSound=new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+
+// === Состояние ===
+const stateKey="sosiskaCoin_energy";
+let state=JSON.parse(localStorage.getItem(stateKey)||"{}");
+state=Object.assign({coins:0,perClick:1,auto:false,theme:"light",energy:1000,clicks:0},state);
+
+const coinsEl=document.getElementById("coins");
+const sausage=document.getElementById("sausageSvg");
+const playArea=document.getElementById("playArea");
+const energyVal=document.getElementById("energyVal");
+const energyFill=document.getElementById("energyFill");
+const themeBtn=document.getElementById("themeBtn");
+const buyBtns=document.querySelectorAll(".upgrade button");
+const buyAuto=document.getElementById("buyAuto");
+
+const upgrades={
+  ketchup:{cost:20,delta:1},
+  mayo:{cost:60,delta:2},
+  bread:{cost:200,delta:5},
+  bun:{cost:600,delta:10}
+};
+
+function save(){localStorage.setItem(stateKey,JSON.stringify(state));}
+function refresh(){
+  coinsEl.textContent=state.coins;
+  energyVal.textContent=state.energy;
+  energyFill.style.width=(state.energy/1000*100)+"%";
+  buyBtns.forEach(btn=>{
+    if(btn.dataset.key){
+      const key=btn.dataset.key;
+      btn.textContent=upgrades[key].cost;
+      btn.disabled=state.coins<upgrades[key].cost;
+    }
+  });
+  buyAuto.textContent=state.auto?"Автокликер активен":"100";
+  buyAuto.disabled=state.auto || state.coins<100;
+  document.body.classList.toggle("dark",state.theme==="dark");
+}
+function hit(x,y){
+  if(state.energy<=0){errorSound.play();return;}
+  state.energy--;
+  state.coins+=state.perClick;
+  state.clicks++;
+  animateText("+"+state.perClick,x,y,"var(--accent)");
+  clickSound.play();
+  if(state.clicks%10===0){
+    document.body.style.background=state.theme==="dark"?"linear-gradient(135deg,#111,#333)":"linear-gradient(135deg,hsl("+Math.random()*360+",100%,90%),hsl("+Math.random()*360+",100%,95%))";
+  }
+  save();refresh();
+}
+function miss(x,y){
+  if(state.energy<=0){errorSound.play();return;}
+  state.energy--;
+  state.coins=Math.max(0,state.coins-1);
+  animateText("-1",x,y,"red");
+  errorSound.play();
+  save();refresh();
+}
+function animateText(txt,x,y,color){
+  const el=document.createElement("div");
+  el.className="hit-anim";
+  el.style.left=x+"px";el.style.top=y+"px";el.style.color=color;
+  el.textContent=txt;
+  document.body.appendChild(el);
+  setTimeout(()=>el.remove(),700);
+}
+playArea.addEventListener("click",e=>{
+  if(sausage.contains(e.target))hit(e.clientX,e.clientY);
+  else miss(e.clientX,e.clientY);
+});
+buyBtns.forEach(btn=>btn.addEventListener("click",()=>{
+  if(btn.dataset.key){
+    const key=btn.dataset.key;
+    if(state.coins>=upgrades[key].cost){
+      state.coins-=upgrades[key].cost;
+      state.perClick+=upgrades[key].delta;
+      upgrades[key].cost=Math.floor(upgrades[key].cost*1.8);
+      buySound.play();
+    }else errorSound.play();
+  }
+  save();refresh();
+}));
+buyAuto.addEventListener("click",()=>{
+  if(state.coins>=100 && !state.auto){
+    state.coins-=100;
+    state.auto=true;
+    startAuto();
+    buySound.play();
+    save();refresh();
+  } else errorSound.play();
+});
+themeBtn.addEventListener("click",()=>{
+  state.theme=state.theme==="dark"?"light":"dark";
+  save();refresh();
+});
+
+// Автоклик
+let autoInt=null;
+function startAuto(){stopAuto();autoInt=setInterval(()=>hit(window.innerWidth/2,window.innerHeight/2),1000);}
+function stopAuto(){if(autoInt)clearInterval(autoInt);}
+if(state.auto)startAuto();
+
+// Восстановление энергии
+setInterval(()=>{
+  if(state.energy<1000){state.energy++;refresh();save();}
+},1000);
+
+refresh();
+</script>
+</body>
+</html>
